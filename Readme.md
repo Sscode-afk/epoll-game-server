@@ -12,8 +12,6 @@ This is entirely a learning project. I am a second-year CS undergraduate and thi
 
 ## Building
 
-## Building
-
 **Requirements**
 - CMake 3.22+ and a C++20 compiler
 - git for the first configure: The client downloads SFML using CMake's FetchContent
