@@ -1,16 +1,17 @@
 #pragma once
 #include "objects.h"
 #include "settings.h"
-#include <arpa/inet.h>
+#include "netcompatibility.h"
 
-enum class readstatus {ERROR,READBUFFERFULL,DONE,SOCKETFIN};
-enum class sendbytesstatus {ERROR,SENDBUFFERFULL,BYTESSENT};
-enum class flushstatus {ERROR,PARTIALFLUSH,FULLFLUSH,SOSENDBUFFERFULL};
-enum class fillmessagestatus {APPLICATIONBUFFERFULL,SOCKETBUFFERFULL,PARTIALFLUSH,FULLFLUSH,ERROR,INVALID};
+enum class readstatus {ERR,READBUFFERFULL,DONE,SOCKETFIN};
+enum class sendbytesstatus {ERR,SENDBUFFERFULL,BYTESSENT};
+enum class flushstatus {ERR,PARTIALFLUSH,FULLFLUSH,SOSENDBUFFERFULL};
+enum class fillmessagestatus {APPLICATIONBUFFERFULL,SOCKETBUFFERFULL,PARTIALFLUSH,FULLFLUSH,ERR,INVALID};
 
 struct sendbytesresult {
-    sendbytesstatus status;
-    size_t bytessent;
+    sendbytesstatus status = sendbytesstatus::BYTESSENT;
+    size_t bytessent = 0;
+    int errcode = -1;
 };
 
 struct readresult {
@@ -28,12 +29,12 @@ struct fillmessageresult {
     int errcode = -1;
 };
 
-readresult fillreadbuffer(int fd, networkreadbuffer& readbuf);
-sendbytesresult sendbytes(int fd,size_t tosend,circularwritebuffer& buf);
-flushresult flushbytes(int fd,circularwritebuffer& buf);
+readresult fillreadbuffer(sockhandle s,networkreadbuffer& readbuf);
+sendbytesresult sendbytes(sockhandle s,socksize_t tosend,circularwritebuffer& buf);
+flushresult flushbytes(sockhandle s,circularwritebuffer& buf);
 
 template <typename Payload>
-fillmessageresult fillwritebuffer(Payload& data,circularwritebuffer& buf,int fd) {
+fillmessageresult fillwritebuffer(Payload& data,circularwritebuffer& buf,sockhandle s) {
     //all fields of data are trivially copyable. sender handles the endianness of data fields
     uint32_t payloadsize = sizeof data;
     fillmessageresult res;
@@ -43,12 +44,12 @@ fillmessageresult fillwritebuffer(Payload& data,circularwritebuffer& buf,int fd)
         res.status = fillmessagestatus::APPLICATIONBUFFERFULL;
         return res;
     }
-    flushresult fres = flushbytes(fd,buf);  
+    flushresult fres = flushbytes(s,buf);  
 
     switch(fres.status) {
-        case flushstatus::ERROR : {
+        case flushstatus::ERR : {
             res.errcode = fres.errcode;
-            res.status = fillmessagestatus::ERROR;
+            res.status = fillmessagestatus::ERR;
             break;
         }
         case flushstatus::SOSENDBUFFERFULL : {
@@ -72,12 +73,5 @@ fillmessageresult fillwritebuffer(Payload& data,circularwritebuffer& buf,int fd)
     return res;
 }
 
-enum class socktype {TCP,UDP};
-int getsockfd(socktype type,const char * port);
-
-struct setnbresult {
-    bool success = false;
-    int errnum = -1;
-};
-
-setnbresult setnonblocking(int fd);
+setnbresult setnb(sockhandle s);
+std::optional<sockhandle> getsockhandle(socktype type,const char * port);

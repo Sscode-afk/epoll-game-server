@@ -1,6 +1,7 @@
 #include <SFML/Graphics.hpp>
 #include "state.h"
 #include "memory"
+#include "netcompatibility.h"
 class Game {
     public:
         sf::RenderWindow window;
@@ -10,7 +11,7 @@ class Game {
         void run();
         void checkerr();
     private:
-        int UDPbroadcastfd = 0;
+        sockhandle UDPbroadcastfd = 0;
         std::unique_ptr<State> currentstate;
         void changestate(transitionrequest& t);
 };

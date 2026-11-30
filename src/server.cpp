@@ -72,9 +72,10 @@ bool server::init() {
         LOGERRORNUM(errnum,"udpclose eventfd open err!");
         return false;
     }
-    if ((listenerfd = getsockfd(socktype::TCP,network::PORT)) == -1) {
-        return false;
-    }
+
+    std::optional<int> listenerhandle = getsockhandle(socktype::TCP,network::PORT);
+    if (!listenerhandle) return false;
+    listenerfd = *listenerhandle;
 
     if ((epollfd = epoll_create1(0)) == -1) {
         int errnum = errno;
@@ -88,9 +89,9 @@ bool server::init() {
         return false;
     }
 
-    setnbresult r = setnonblocking(listenerfd);
+    setnbresult r = setnb(listenerfd);
     if (r.success == false) {
-        LOGERRORNUM(r.errnum,"setnonblocking() err on listening socket");
+        LOGERRORNUM(r.errcode,"setnonblocking() err on listening socket");
         return false;
     }
 
@@ -179,11 +180,12 @@ void server::udpworker() {
     LOGINFO("UDPLOOP: udpworker starting execution");
     uint64_t starttime = now();
 
-    int newfd = getsockfd(socktype::UDP,network::SERVERUDPPORTSTRING);
-    if (newfd == -1) {
+    std::optional<int> udphandle = getsockhandle(socktype::UDP,network::SERVERUDPPORTSTRING);
+    if (!udphandle) {
         seteventfd(udpcloseeventfd,"UDPLOOP",now() - starttime);
         return;
-    }
+    } 
+    int newfd = *udphandle;
 
     sockaddr_in clientaddr;
     socklen_t addrsize;
@@ -377,7 +379,7 @@ int server::processevents(epoll_event& event) {
                     }
                     ippointer->tb.tokens = std::clamp(ippointer->tb.tokens - serverfields::accepttokencost,0.0,ippointer->tb.capacity);
 
-                    setnbresult r = setnonblocking(newfd);
+                    setnbresult r = setnb(newfd);
                     if (r.success == false) {
                         close(newfd);
                         continue;
@@ -475,7 +477,7 @@ int server::processevents(epoll_event& event) {
         if (static_cast<connection *>(base)->alive == true) {
             flushresult fres = flushbytes(c->connfd,c->writebuffer);
             switch (fres.status) {
-                case flushstatus::ERROR : {
+                case flushstatus::ERR : {
                     LOGWARNINGNUM(fres.errcode,"Socket error while writing on client(%s), dropping client!",c->tag);
                     markdead(c);
                     break;
@@ -505,7 +507,7 @@ void server::handlemessage(connection * c) {
     readresult r = fillreadbuffer(c->connfd,c->readbuffer);
 
     switch(r.status) {
-        case readstatus::ERROR : {
+        case readstatus::ERR : {
             LOGWARNINGNUM(r.errcode,"recv() failure on client (%s)!",c->tag);
             markdead(c);
             return; 

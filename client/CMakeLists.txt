@@ -26,4 +26,8 @@ add_executable(client src/main.cpp)
 target_link_libraries(client_lib PUBLIC common_proto project_warnings)
 target_link_libraries(client_lib PUBLIC SFML::Graphics)
 target_link_libraries(client PRIVATE client_lib)
+
+if (WIN32)
+    target_link_libraries(client PRIVATE ws2_32 iphlpapi)
+endif()
 target_compile_definitions(client PRIVATE PROJECT_ROOT_DIRECTORY="${PROJECT_ROOT_DIRECTORY}")

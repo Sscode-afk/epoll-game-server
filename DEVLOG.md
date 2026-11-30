@@ -455,3 +455,12 @@ But UDP discovery was not that easy. While reading up on it, I learned about the
 The standard solution to above is to go through each interface and find its individual broadcast address. Store those addresses and while sending, send the udp packet via each interface (the OS maps the broadcast address to the interface).
 To understand above, I had to re-read the material from my networking course about netmasks etc.
 In the client at init, the program stores all the valid broadcast addresses (ignore the loopback interface) once. Then it can be used to transmit packets.
+
+# 28/11/26
+Currently in a remote place, no internet. Had been chasing a linker error while I am finishing up making the common proto code cross platform. 
+Since the client code also needs to be made cross platform, I have been reading up on how to implement the network interface enumeration on windows. The API is entirely different and rather confusing. But doing this is the last piece that makes the entire thing work on both platforms.
+--
+
+Throughout the development, I have been working entirely on linux. Getting the client side and the common proto code to work on windows has been a hassle. 
+Apart from the networking stuff, there are many other things in my code that I discovered that had some windows side quirks or entirely different implementation. I tried my best to centralize those differences in one place, but right now there are some stray ifdef blocks scattered in a few files still.
+ 

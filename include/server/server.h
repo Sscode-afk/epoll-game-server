@@ -127,7 +127,7 @@ template <typename T>
 void server::sendmessage(connection * c,T& payload) {
     fillmessageresult sendres = fillwritebuffer(payload,c->writebuffer,c->connfd);
     switch (sendres.status) {
-        case fillmessagestatus::ERROR : {
+        case fillmessagestatus::ERR : {
             LOGWARNINGNUM(sendres.errcode,"Socket error while writing on client(%s), dropping client!",c->tag);
             markdead(c);
             return;

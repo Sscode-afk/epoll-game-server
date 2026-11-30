@@ -52,7 +52,7 @@ bool buildpaths(const char * projdir) {
         return false;
     }
     else if (errcode) {
-        fprintf(stderr,"File system error on building paths: %s\n",errcode.message());
+        fprintf(stderr,"File system error on building paths: %s\n",errcode.message().c_str());
         return false;
     }
 

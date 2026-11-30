@@ -1,6 +1,5 @@
 #include "state.h"
 #include "settings.h"
-#include <unistd.h>
 #include <vector>
 #include "net.h"
 #include <string>
@@ -9,6 +8,7 @@
 #include "socket.h"
 #include "timer.h"
 #include <thread>
+#include "netcompatibility.h"
 
 Init::Init(stateident ident) : playbutton(config::state::INIT,config::buttontype::initPLAYBUTTON,150.f,70.f,sf::Color::Red,sf::Color::White,resources::mainfont.value(),"Play",50,2.f) 
 {
@@ -20,7 +20,7 @@ Init::Init(stateident ident) : playbutton(config::state::INIT,config::buttontype
 
 Init::~Init() {
     if (broadcastthread.joinable()) broadcastthread.join();
-    if (udpbroadcastfd >=0) close(udpbroadcastfd);
+    if (udpbroadcastfd >=0) closesockethandle(udpbroadcastfd);
 }
 
 void Init::broadcast() {
@@ -32,9 +32,9 @@ void Init::broadcast() {
 
     while (retries > 0) {
         for (auto& baddr:broadcastaddrs) {
-            ssize_t bytessent = sendto(udpbroadcastfd,&packet,sizeof packet,MSG_NOSIGNAL,reinterpret_cast<sockaddr *>(&baddr),sizeof baddr);
-            if (bytessent == -1) {
-                int errnum = errno;
+            socksize_t bytessent = sendto(udpbroadcastfd,reinterpret_cast<const char *>(&packet), sizeof packet, tcpsendflag, reinterpret_cast<sockaddr*>(&baddr), sizeof baddr);
+            if (bytessent == sockerr) {
+                int errnum = getlastsockerror();
                 CLIENTERRORNUM(errnum,"UDP socket send err",clienterr::NETWORK);
                 return;
             }
@@ -43,10 +43,11 @@ void Init::broadcast() {
         addrsize = sizeof serveraddr;
         messages::serverudpresponse receivepacket;
 
-        ssize_t bytesreceived = recvfrom(udpbroadcastfd,&receivepacket,sizeof receivepacket,0,(sockaddr *)&serveraddr,&addrsize);
-        if (bytesreceived == -1) {
-            int errnum = errno;
-            if (errnum == EAGAIN || errnum == EWOULDBLOCK) {
+        //recv takes a char *, since it writes to a buffer whereas sending only reads and does not modify, hence a const char * is needed there
+        socksize_t bytesreceived = recvfrom(udpbroadcastfd,reinterpret_cast<char *>(&receivepacket), sizeof receivepacket, 0, (sockaddr*)&serveraddr, &addrsize);
+        if (bytesreceived == sockerr) {
+            int errnum = getlastsockerror();
+            if (errnum == sockeagain || errnum == sockewouldblock || sockerristimedout(errnum)) {
                 retries--;
                 continue;
             }
@@ -73,26 +74,10 @@ void Init::broadcast() {
 }
 
 void Init::findserver() {
-    udpsetupresult r = udpsetup(udpbroadcastfd,config::UDPBROADCASTPORT,config::udpsendtimeout,config::udprecvtimeout);
-    if (!r.success) {
-        switch (r.errtype) {
-            case udpsetuperrtype::GETSOCKET : {
-                CLIENTERROR("Could not setup UDP socket",clienterr::NETWORK);
-                return;
-            }
-            case udpsetuperrtype::SENDTIMEOUT : {
-                CLIENTERRORNUM(r.errcode,"UDP socket send timeout setsockopt err",clienterr::NETWORK);
-                return;
-            }
-            case udpsetuperrtype::RECVTIMEOUT : {
-                CLIENTERRORNUM(r.errcode,"UDP socket recv timeout setsockopt err",clienterr::NETWORK);
-                return;               
-            }
-            case udpsetuperrtype::SETBROADCAST : {
-                CLIENTERRORNUM(r.errcode,"UDP socket broadcast setsockopt err",clienterr::NETWORK);
-                return;
-            }
-        }
+    bool res = udpsetup(udpbroadcastfd,config::UDPBROADCASTPORT,config::udpsendtimeout,config::udprecvtimeout);
+    if (!res) {
+        CLIENTERROR("UDPsetup err",clienterr::NETWORK);
+        return;
     }
     if (!broadcastthread.joinable()) broadcastthread = std::thread(&Init::broadcast,this);
 }

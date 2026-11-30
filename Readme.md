@@ -1,9 +1,9 @@
 # epoll-game-server
 
 A single-threaded, event-driven TCP server built on Linux `epoll` with worker threads for hashing and database I/O, it is to be the network foundation of a small multiplayer game. 
-It's written in C++17 with no dependencies beyond the standard library and POSIX.
+It's written in C++20 (Initially 17).
 
-**Status: in progress.** The connection lifecycle, per-IP admission control, logging, connection state machine, worker loops for hashing and database I/O, reading and writing paths over the wire and the receive-response mechanism has been implemented.
+**Status: in progress.** The connection lifecycle, per-IP admission control, logging, connection state machine, worker loops for hashing and database I/O, reading and writing paths over the wire and the receive-response mechanism along with a cross platform simple client has been implemented.
 See [Not implemented yet](#not-implemented-yet) for what remains.
 
 This is entirely a learning project. I am a second-year CS undergraduate and this is my first major project and also the largest piece of systems code I have written. [`DEVLOG.md`](DEVLOG.md) records what I built, what broke, what was understood and what I managed to change my mind about with appropriate dates.
@@ -12,35 +12,53 @@ This is entirely a learning project. I am a second-year CS undergraduate and thi
 
 ## Building
 
-Requires a Linux system (uses `epoll`), CMake 3.16+, and a C++17 compiler.
+## Building
 
-```sh
-cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build
-./build/server
-```
+**Requirements**
+- CMake 3.22+ and a C++20 compiler
+- git for the first configure: The client downloads SFML using CMake's FetchContent
+- The **server is Linux-only** (it uses `epoll`). The **client builds on Linux and Windows**.
 
-The server listens on port 5555 (IPv4 only). Configure that with `include/proto/settings.h`.
+**CMake options**
 
-For a sanitizer build:
+| Option | Default | Meaning |
+|---|---|---|
+| `BUILD_SERVER` | ON | Build the server (skipped automatically on Windows) |
+| `BUILD_CLIENT` | ON | Build the client |
+| `ENABLE_SANITIZERS` | OFF | ASan + UBSan (GCC/Clang only) |
 
-```sh
-cmake -B build-asan -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
-cmake --build build-asan
-```
+### Server (Linux)
 
----
+    cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+    cmake --build build
+    ./build/server
 
-## Layout
+The server listens on port 5555 (IPv4 only). Configure in `include/proto/settings.h`.
 
-```
-include/core/     logging, clock, formatting helpers, threadpool, database
-include/proto/    wire format, parser, network settings
-include/server/   connection struct, server class, tunings, socket setup
-src/              implementations
-```
+### Client only
 
----
+**Linux**
+
+    cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_SERVER=OFF
+    cmake --build build
+    ./build/client/client
+
+see the SFML docs for your distro as SFML needs a few development packages on linux.
+
+**Windows**
+
+Open "Developer PowerShell for VS" (so the MSVC environment is set):
+
+    cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+    cmake --build build
+    .\build\client\client.exe
+
+Alternatively, open the project folder directly in Visual Studio (File > Open > Folder) and pick `client` as the startup item.
+
+### Sanitizer build (Linux)
+
+    cmake -B build-asan -DCMAKE_BUILD_TYPE=Debug -DENABLE_SANITIZERS=ON
+    cmake --build build-asan
 
 ## Design decisions
 
@@ -87,7 +105,7 @@ A small pool for unauthenticated connections and a larger pool for authenticated
 
 Because the two counters (`unauthconncount` and `authconncount`) must move together on promotion, state transitions are handled by a unified method that increments or decrements globals based on the old and new state. this again prevents subtle bugs in terms of forgetting to update the counters at the state change call sites to appear.
 
-### fixed timeout makes a FIFO sufficient
+### Fixed timeout makes a FIFO sufficient
 
 Unauthenticated connections have a strict deadline of being authenticated or being dropped. This prevents the unauth pool from just being slots that an attacker can occupy all the time. And the paired up token bucket handles the rate issue.
 
@@ -126,13 +144,22 @@ Allowing enumeration is cushioned by the queue caps and the rate limits.
 Under the current scope, only a unique constraint failure is tolerated and does not stop the execution of the server. It is handled by responding to the client to prompt them to retry with correct input. 
 Any other constraint or otherwise failure is treated as fatal to the database. Writes are rolled back and a flag is set whose detection in the main thread prompts it to broadcast that the server is closing to all active connections and then stop execution.
 
+### An inactive session is kept alive as long as it has outbound jobs
+
+A session is inactive if it has no connection linked to it and is subsequently put inside an expiry DLL.
+Once a session is in the list for a long enough period, it is deemed expired and removed from the DLL. but whether this session is removed from the session map depends upon it having any outbound async jobs remaining. (maintained via a counter).
+If there are any, then the session is marked to be draining those jobs. In this time period where a session is 'expired' but still alive, any connection can take over the session and revive it. If no connection takes over, and all jobs are drained and results applied, the session is removed.
+This simply prevents job results addressed towards expired sessions to reach a newer session linked to the same account id (which only one unique session can occupy at a time).
+
+I did not simply use a session ID because results of session bound jobs that mutate the session would be discarded.
+
 ---
 
 ## Wire format
 
 Length prefixed binary data. All messages have a 4 byte header that describes the message length including a 1 byte type field present on every packet.
 
-Fixed size primitives, `__attribute__((packed))` and proper byte order conversions ensure that the sender and receiver agree on the structure of the packets.
+Fixed size primitives, `__attribute__((packed))` (On compilers that support it -> GCC, Clang) and proper byte order conversions ensure that the sender and receiver agree on the structure of the packets.
 
 ---
 
@@ -140,7 +167,6 @@ Fixed size primitives, `__attribute__((packed))` and proper byte order conversio
 
 - **Heartbeats** for authenticated connections.
 - **Message-level rate limiting.**
-- **Sessions** for reconnection.
 - **Matchmaking**, at this point, getting this right is the ultimate goal.
 - **Testing and benchmarks.** None right now. Every limit in `serversettings.h` is essentially not measured, and has only been reasoned about. so they are guesses at the moment.
 

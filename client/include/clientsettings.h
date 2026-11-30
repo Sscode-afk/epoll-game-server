@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <optional>
 #include <vector>
-#include <netdb.h>
+
 
 namespace config {
     inline constexpr unsigned int screenwidth = 1500;

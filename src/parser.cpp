@@ -1,10 +1,9 @@
-#include <unistd.h>
 #include <stdint.h>
-#include <netdb.h>
 #include <cstring>
 #include "wire.h"
 #include "parser.h"
 #include "objects.h"
+#include "netcompatibility.h"
 
 void bytereader(void * dest,void * source,size_t bytes,size_t& pointer) {
     memcpy(dest,source,bytes);

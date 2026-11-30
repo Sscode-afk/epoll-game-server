@@ -1,17 +1,14 @@
 #pragma once
-#include <time.h>
+#include <chrono>
 #include <stdint.h>
 #include "log.h"
 #include <inttypes.h>
 
 enum class timerprecision {MILLI,MICRO};
 inline uint64_t now(timerprecision type = timerprecision::MILLI) {
-    timespec ts;
-    int clockgettimesuccess = clock_gettime(CLOCK_BOOTTIME,&ts);
-    SERVERASSERT(clockgettimesuccess!=-1,"clock_gettime failed");
-
-    if (type == timerprecision::MILLI)  return (uint64_t)ts.tv_sec * 1000 + (ts.tv_nsec/1000000);
-    return (uint64_t)ts.tv_sec * 1000000 + (ts.tv_nsec/1000);
+    auto timesincestart = std::chrono::steady_clock::now().time_since_epoch();
+    if (type == timerprecision::MILLI) return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(timesincestart).count());
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(timesincestart).count());
 }
 
 struct measure_t {

@@ -7,6 +7,13 @@
 #include <string>
 #include "clienterror.h"
 #include <fcntl.h>
+#include <errno.h>
+#include <filesystem>
+
+#if defined(_WIN32) || defined(_WIN64)
+    #include <io.h>
+    #include <sys/stat.h>
+#endif
 
 enum class originposition {TOPLEFT,BOTTOMLEFT,CENTER};
 
@@ -144,10 +151,22 @@ inline void openlogoutputfile(const char * projdir) {
     }
 
     std::filesystem::path logoutputpath = std::filesystem::path(config::clientpath) / "log.txt";
-    int lfd = open(logoutputpath.c_str(),O_WRONLY | O_CREAT | O_APPEND, 0644);
+
+    int lfd = -1;
+    #if defined(_WIN32) || defined(_WIN64)
+        lfd = _wopen(logoutputpath.c_str(),_O_WRONLY | _O_CREAT | _O_APPEND | _O_TEXT, _S_IREAD | _S_IWRITE);
+    #else
+        lfd = open(logoutputpath.c_str(),O_WRONLY | O_CREAT | O_APPEND, 0644);
+    #endif
+    
     if (lfd == -1) {
         int errnum = errno;
-        CLIENTFAILNUM(errnum,"Could not open log file ( %s )",logoutputpath.c_str());
+        //on windows, path.c_str() returns a const wchar_t * instead of a const char * as in linux
+        //the logging macros expect a const char * due to the %s format specifier
+        //using a const wchar_t * for %s is undefined behavior.
+        //therefore path.string() converts it to a narrow string as a temporary and then using .c_str() on
+        //that temporary yields a char pointer
+        CLIENTFAILNUM(errnum,"Could not open log file ( %s )",logoutputpath.string().c_str());
     }
     setlogfd(lfd);
 }
@@ -180,17 +199,10 @@ inline void setfonts() {
 }
 
 //state helpers and structs
-enum class stateident {INIT,ERROR,AUTH};
-
-struct inittoerrordata {
-    std::string msg;
-    inittoerrordata(const std::string& s) {
-        msg = s;
-    }
-};
+enum class stateident {INIT,ERR,AUTH};
 
 struct transitionrequest {
     stateident from;
     stateident to;
-    std::variant<std::monostate,inittoerrordata> data;
+    std::variant<std::monostate> data;
 };

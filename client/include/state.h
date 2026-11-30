@@ -6,6 +6,7 @@
 #include <thread>
 #include <atomic>
 #include <mutex>
+#include "netcompatibility.h"
 
 class State {
     public:
@@ -43,8 +44,7 @@ class Init : public State {
     private:
         button playbutton;
         std::vector<button> buttonlist;
-        int udpbroadcastfd = -1;
-
+        sockhandle udpbroadcastfd = invalidsocket;
 };
 
 class Error : public State {
